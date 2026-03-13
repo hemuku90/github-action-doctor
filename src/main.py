@@ -198,7 +198,7 @@ def analyze(
 @app.command()
 def fix(
     run_id: int = typer.Argument(..., help="Workflow run ID to fix"),
-    dry_run: bool = typer.Option(True, help="Dry run - don't push changes"),
+    dry_run: bool = typer.Option(False, help="Dry run - don't push changes"),
     job_index: int = typer.Option(0, help="Which failed job to fix (0-indexed)")
 ):
     """
