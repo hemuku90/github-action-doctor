@@ -12,6 +12,7 @@ from src.github_client import GitHubClient
 from src.poller import WorkflowPoller, display_failure
 from src.models import WorkflowFailure
 from src.llm_client import get_llm_client
+from src.agents.coordinator import CoordinatorAgent
 
 app = typer.Typer(
     name="cicd-doctor",
@@ -188,6 +189,122 @@ def analyze(
             title="AI Diagnosis",
             border_style="green"
         ))
+
+    except Exception as e:
+        console.print(f"[red]Error: {e}[/red]")
+        raise typer.Exit(1)
+
+
+@app.command()
+def fix(
+    run_id: int = typer.Argument(..., help="Workflow run ID to fix"),
+    dry_run: bool = typer.Option(True, help="Dry run - don't push changes"),
+    job_index: int = typer.Option(0, help="Which failed job to fix (0-indexed)")
+):
+    """
+    Automatically fix a workflow failure by creating a hotfix branch and PR
+    """
+    if not config.validate():
+        raise typer.Exit(1)
+
+    # Check for required configurations
+    if not config.OPENROUTER_API_KEY:
+        console.print("[red]OpenRouter API key required for AI analysis![/red]")
+        raise typer.Exit(1)
+
+    client = GitHubClient(config.GITHUB_TOKEN)
+
+    console.print(Panel.fit(
+        f"[bold cyan]Auto-Fix Mode[/bold cyan]\n"
+        f"Workflow Run: #{run_id}\n"
+        f"Dry Run: {dry_run}",
+        border_style="cyan"
+    ))
+
+    try:
+        # Get failure details
+        failure = client.get_workflow_failure(run_id)
+        
+        if not failure.failed_jobs:
+            console.print("[yellow]No failed jobs found in this run[/yellow]")
+            raise typer.Exit(0)
+
+        # Get the job to fix
+        if job_index >= len(failure.failed_jobs):
+            console.print(f"[red]Job index {job_index} out of range[/red]")
+            raise typer.Exit(1)
+        
+        job = failure.failed_jobs[job_index]
+        job_logs = failure.job_logs.get(job.id, "No logs available")
+
+        # Analyze with LLM first
+        console.print("\n[yellow]Analyzing failure...[/yellow]")
+        llm = get_llm_client()
+        result = llm.analyze_failure(
+            failure.workflow_run.name,
+            job.name,
+            job_logs
+        )
+
+        console.print(f"[green]Category: {result.get('category', 'unknown')}[/green]")
+        console.print(f"[dim]{result.get('root_cause', '')[:100]}...[/dim]")
+
+        # Build context for coordinator
+        context = {
+            "workflow_run_id": run_id,
+            "workflow_name": failure.workflow_run.name,
+            "job_name": job.name,
+            "job_id": job.id,
+            "failure_logs": job_logs,
+            "category": result.get("category", "unknown"),
+            "diagnosis": result.get("root_cause", ""),
+            "recommendations": [result.get("suggested_fix", "")],
+            "dry_run": dry_run,
+            "base_branch": "main"
+        }
+
+        if dry_run:
+            console.print("\n[yellow]Running in dry-run mode - no changes will be made[/yellow]")
+            
+            # Just analyze without making changes
+            from src.agents import CodeFixerAgent, WorkflowFixerAgent
+            
+            code_fixer = CodeFixerAgent()
+            workflow_fixer = WorkflowFixerAgent()
+            
+            if code_fixer.can_handle(context):
+                context = code_fixer.execute(context)
+            
+            if workflow_fixer.can_handle(context):
+                context = workflow_fixer.execute(context)
+            
+            # Show proposed changes
+            console.print("\n[bold]Proposed Changes:[/bold]")
+            
+            files_to_modify = context.get("files_to_modify", [])
+            workflow_files = context.get("workflow_files_to_modify", [])
+            
+            for f in files_to_modify + workflow_files:
+                console.print(f"  - {f.get('path', 'unknown')}: {f.get('description', '')}")
+            
+            if not files_to_modify and not workflow_files:
+                console.print("  No automatic fixes available for this error type")
+        else:
+            # Run full coordinator
+            console.print("\n[yellow]Running agentic flow...[/yellow]")
+            
+            coordinator = CoordinatorAgent(github_client=client)
+            context = coordinator.execute(context)
+            
+            if context.get("fix_applied"):
+                console.print(Panel.fit(
+                    f"[bold green]✓ Fix Applied Successfully![/bold green]\n\n"
+                    f"Branch: {context.get('branch_name', 'N/A')}\n"
+                    f"PR: {context.get('pr_url', 'N/A')}",
+                    border_style="green"
+                ))
+            else:
+                console.print(f"[red]Failed to apply fix: {context.get('git_error') or context.get('pr_error')}[/red]")
 
     except Exception as e:
         console.print(f"[red]Error: {e}[/red]")

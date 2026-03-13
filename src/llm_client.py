@@ -81,7 +81,9 @@ class LLMClient:
                 temperature=temperature,
                 max_tokens=max_tokens
             )
-            return response.choices[0].message.content
+            # Handle both content and reasoning fields
+            message = response.choices[0].message
+            return message.content or message.reasoning or ""
         except Exception as e:
             return f"Error: {str(e)}"
 
