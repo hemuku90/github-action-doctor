@@ -250,6 +250,9 @@ def fix(
         console.print(f"[dim]{result.get('root_cause', '')[:100]}...[/dim]")
 
         # Build context for coordinator
+        # Get the repo URL from the workflow run
+        repo_url = f"https://github.com/{config.github_repo_full_name}"
+        
         context = {
             "workflow_run_id": run_id,
             "workflow_name": failure.workflow_run.name,
@@ -260,7 +263,9 @@ def fix(
             "diagnosis": result.get("root_cause", ""),
             "recommendations": [result.get("suggested_fix", "")],
             "dry_run": dry_run,
-            "base_branch": "main"
+            "base_branch": "main",
+            "repo_url": repo_url,
+            "github_token": config.GITHUB_TOKEN
         }
 
         if dry_run:

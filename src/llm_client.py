@@ -81,9 +81,19 @@ class LLMClient:
                 temperature=temperature,
                 max_tokens=max_tokens
             )
-            # Handle both content and reasoning fields
+            # Handle content, reasoning, or neither
             message = response.choices[0].message
-            return message.content or message.reasoning or ""
+            content = message.content
+            
+            # If content is None but reasoning exists, use reasoning
+            if not content and message.reasoning:
+                content = message.reasoning
+            
+            # If still None, return error
+            if not content:
+                return "Error: Empty response from LLM"
+            
+            return content
         except Exception as e:
             return f"Error: {str(e)}"
 
@@ -132,6 +142,18 @@ Provide your analysis in JSON format."""
 
         response = self.chat(messages)
         
+        # Debug: print what we got
+        print(f"[DEBUG] LLM response: {response[:200] if response else 'EMPTY'}")
+        
+        # Check if response is an error or empty
+        if not response or response.startswith("Error:"):
+            return {
+                "category": "unknown",
+                "root_cause": response or "Empty response from LLM",
+                "suggested_fix": "",
+                "prevention": ""
+            }
+        
         # Try to parse JSON response
         try:
             # Find JSON in response (in case there's extra text)
@@ -140,7 +162,7 @@ Provide your analysis in JSON format."""
             if start >= 0 and end > start:
                 json_str = response[start:end]
                 return json.loads(json_str)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, ValueError):
             pass
         
         # Return raw response if JSON parsing fails

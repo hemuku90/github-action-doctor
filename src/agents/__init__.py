@@ -8,6 +8,7 @@ from src.agents.workflow_fixer import WorkflowFixerAgent
 from src.agents.git_agent import GitAgent
 from src.agents.pr_agent import PRAgent
 from src.agents.coordinator import CoordinatorAgent
+from src.agents.verifier import VerifierAgent
 
 __all__ = [
     "BaseAgent",
@@ -16,5 +17,6 @@ __all__ = [
     "WorkflowFixerAgent",
     "GitAgent",
     "PRAgent",
+    "VerifierAgent",
     "CoordinatorAgent",
 ]

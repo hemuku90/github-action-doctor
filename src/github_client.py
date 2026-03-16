@@ -190,12 +190,35 @@ class GitHubClient:
         
         repo = self.get_repository()
         url = f"{repo.url}/actions/jobs/{job_id}/logs"
-        response = httpx.get(url, headers=headers, follow_redirects=True)
-
-        if response.status_code == 200:
+        
+        # First, get the redirect URL
+        response = httpx.get(url, headers=headers, follow_redirects=False)
+        
+        if response.status_code == 302:
+            # Follow the redirect to get the actual logs
+            log_url = response.headers.get("Location")
+            if log_url:
+                # If relative URL, make it absolute
+                if not log_url.startswith("http"):
+                    log_url = f"https://pipelines.actions.githubusercontent.com{log_url}"
+                
+                # Follow redirects for the actual log download
+                log_response = httpx.get(log_url, headers=headers, follow_redirects=True)
+                if log_response.status_code == 200:
+                    return log_response.text
+                elif log_response.status_code == 302:
+                    # Another redirect - try again
+                    log_url_2 = log_response.headers.get("Location")
+                    if log_url_2:
+                        if not log_url_2.startswith("http"):
+                            log_url_2 = f"https://pipelines.actions.githubusercontent.com{log_url_2}"
+                        log_response_2 = httpx.get(log_response.headers.get("Location"), headers=headers, follow_redirects=True)
+                        if log_response_2.status_code == 200:
+                            return log_response_2.text
+        elif response.status_code == 200:
             return response.text
-        else:
-            return f"Error fetching logs: {response.status_code}"
+        
+        return f"Error fetching logs: {response.status_code}"
 
     def get_job_steps(self, job_id: int) -> List[Dict]:
         """

@@ -125,7 +125,7 @@ Return a JSON array of fix objects with this structure:
         user_message = f"""Error category: {category}
 Error logs:
 ```
-{logs[:5000]}
+{logs}
 ```
 
 Identify the files that need changes and provide specific code fixes."""
